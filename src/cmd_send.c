@@ -522,6 +522,7 @@ void DoEncode(const CmdSend_Parser_API_t *API, CmdSend_OptParser_t *parser, void
 int main(int argc, char *argv[])
 {
     int             i;
+    int             ExitStatus = EXIT_SUCCESS;
     CmdSend_ArgV_t *argv_ptr;
 
     memset(&CommandData, 0, sizeof(CommandData));
@@ -565,11 +566,16 @@ int main(int argc, char *argv[])
         {
             printf("Option parsing failed:\n");
             ForeachParser(DoShowError, NULL);
+            ExitStatus = EXIT_FAILURE;
         }
         else
         {
             ConsoleUtils_Hexdump(CommandData.NetBuf, CommandData.ContentSize);
-            SendUdp(CommandData.HostName, CommandData.PortNum, CommandData.NetBuf, CommandData.ContentSize);
+            if (SendUdp(CommandData.HostName, CommandData.PortNum, CommandData.NetBuf, CommandData.ContentSize) != 0)
+            {
+                CONSOLEUTILS_ERROR("Could not send UDP command to %s:%s\n", CommandData.HostName, CommandData.PortNum);
+                ExitStatus = EXIT_FAILURE;
+            }
         }
     }
 
@@ -580,5 +586,5 @@ int main(int argc, char *argv[])
         DisplayUsage(argv[0]);
     }
 
-    return EXIT_SUCCESS;
+    return ExitStatus;
 }
