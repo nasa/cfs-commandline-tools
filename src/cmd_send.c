@@ -47,6 +47,7 @@
 
 #define MAX_HOSTNAME_SIZE 128
 #define MAX_PORT_SIZE     32
+#define CMDSEND_LONG_HELP 0x80
 
 /* Destination default values */
 #define DEFAULT_HOSTNAME "127.0.0.1" /* Local host */
@@ -60,7 +61,7 @@
 #define PROTOCOL_RAW       "raw"      /* No predefined header */
 
 const struct option CMDSEND_OPTION_LONGINFO[CmdSend_OptionId_MAX + 1] = {
-    [CmdSend_OptionId_help]      = { "help",      no_argument,       NULL, '?' },
+    [CmdSend_OptionId_help]      = { "help",      no_argument,       NULL, CMDSEND_LONG_HELP },
     [CmdSend_OptionId_verbose]   = { "verbose",   no_argument,       NULL, 'v' },
     [CmdSend_OptionId_pktapid]   = { "pktapid",   required_argument, NULL, 'A' },
     [CmdSend_OptionId_pktpb]     = { "pktpb",     required_argument, NULL, 'B' },
@@ -109,7 +110,7 @@ const struct option CMDSEND_OPTION_LONGINFO[CmdSend_OptionId_MAX + 1] = {
 /*
  * getopts parameter passing options string
  */
-static const char *CMDSEND_OPTSTRING = "A:B:C:D:E:F:G:H:I:J:L:P:Q:R:S:T:U:V:Y:b:d:f:h:i:j:k:l:m:n:o:p:q:s:vw:x:y:?";
+static const char *CMDSEND_OPTSTRING = "A:B:C:D:E:F:G:H:I:J:L:P:Q:R:S:T:U:V:Y:b:d:f:h:i:j:k:l:m:n:o:p:q:s:vw:x:y:";
 
 static const CmdSend_Parser_API_t *CMDSEND_PARSER_API[] = {
 #ifdef CFE_EDS_ENABLED
@@ -245,7 +246,7 @@ void DisplayUsage(char *Name)
  * along with the text/argument associated with them.
  *
  *-----------------------------------------------------------------*/
-void CollectOptions(int argc, char *argv[])
+bool CollectOptions(int argc, char *argv[])
 {
     int                  option_argc;
     int                  nonoption_argc;
@@ -254,7 +255,7 @@ void CollectOptions(int argc, char *argv[])
     CmdSend_ArgV_t      *argv_ptr;
     const struct option *opt_ptr;
     char               **nonoption_argv;
-    uint8_t              reverse_opt_lookup[0x80];
+    uint8_t              reverse_opt_lookup[CMDSEND_LONG_HELP + 1];
 
     /* build a reverse lookup table */
     memset(reverse_opt_lookup, 0, sizeof(reverse_opt_lookup));
@@ -263,7 +264,10 @@ void CollectOptions(int argc, char *argv[])
         reverse_opt_lookup[CMDSEND_OPTION_LONGINFO[opt].val] = opt;
     }
 
-    /* Make 1 pass to count the options */
+    /* getopt also returns '?' on errors. Keep the legacy -? short help explicit. */
+    opterr = 0;
+
+    /* Make 1 pass to count and validate the options */
     option_argc = 0;
     do
     {
@@ -271,6 +275,11 @@ void CollectOptions(int argc, char *argv[])
         if (opt < 0)
         {
             break;
+        }
+        if (opt == '?' && optopt != '?')
+        {
+            fprintf(stderr, "Invalid command-line option or missing option argument.\n");
+            return false;
         }
         ++option_argc;
     } while (true);
@@ -306,7 +315,7 @@ void CollectOptions(int argc, char *argv[])
 
         argv_ptr->OptionId = reverse_opt_lookup[opt];
         opt_ptr            = &CMDSEND_OPTION_LONGINFO[argv_ptr->OptionId];
-        if (opt_ptr->val != opt || argv_ptr->OptionId == CmdSend_OptionId_help)
+        if (opt == '?' || argv_ptr->OptionId == CmdSend_OptionId_help)
         {
             CommandData.ShowHelp = true;
         }
@@ -336,6 +345,8 @@ void CollectOptions(int argc, char *argv[])
         argv_ptr->Text = nonoption_argv[CommandData.NonOptionCount];
         ++CommandData.NonOptionCount;
     }
+
+    return true;
 }
 
 /*----------------------------------------------------------------
@@ -530,7 +541,10 @@ int main(int argc, char *argv[])
     strncpy(CommandData.HostName, DEFAULT_HOSTNAME, sizeof(CommandData.HostName) - 1);
     strncpy(CommandData.PortNum, DEFAULT_PORT, sizeof(CommandData.PortNum) - 1);
 
-    CollectOptions(argc, argv);
+    if (!CollectOptions(argc, argv))
+    {
+        return EXIT_FAILURE;
+    }
 
     for (i = 0; i < CommandData.OptionCount; ++i)
     {
